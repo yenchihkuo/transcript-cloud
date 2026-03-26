@@ -79,7 +79,7 @@ function fetchTranscriptWithCookies(videoUrl, browser = 'chrome') {return new Pr
     const args = [
       '--no-playlist',
       '--write-auto-sub',
-      '--sub-lang', 'en',
+      '--sub-lang', 'zh-TW', '--sub-lang', 'zh-Hans', '--sub-lang', 'zh-Hant', '--sub-lang', 'en', '--sub-lang', 'en-US', '--sub-lang', 'en-GB',
       '--sub-format', 'vtt',
       '--skip-download',
       '--output', outTmpl,
