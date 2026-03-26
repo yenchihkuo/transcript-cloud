@@ -8,4 +8,9 @@
   "dependencies": {
     "better-sqlite3": "^12.8.0"
   }
+},
+  "scripts": {
+    "start": "node app.js",
+    "build": "echo 'skip build'"
+  }
 }
