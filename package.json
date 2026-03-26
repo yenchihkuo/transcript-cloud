@@ -6,6 +6,6 @@
     "start": "node app.js"
   },
   "dependencies": {
-    "better-sqlite3": "^12.8.0"
+    "sql.js": "^1.14.1"
   }
 }

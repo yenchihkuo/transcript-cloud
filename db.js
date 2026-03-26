@@ -1,4 +1,4 @@
-const Database = require('better-sqlite3');
+const initSqlJs = require('sql.js');
 const path = require('path');
 const fs = require('fs');
 
@@ -7,41 +7,71 @@ const DB_PATH = path.join(DATA_DIR, 'jobs.db');
 
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
-const db = new Database(DB_PATH);
+let db = null;
 
-db.exec(`
-CREATE TABLE IF NOT EXISTS jobs (
-  id TEXT PRIMARY KEY,
-  video_url TEXT NOT NULL,
-  video_id TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending',
-  attempt_count INTEGER DEFAULT 0,
-  requested_at TEXT NOT NULL,
-  claimed_by TEXT,
-  claimed_at TEXT,
-  completed_at TEXT,
-  cloud_error TEXT,
-  worker_id TEXT,
-  transcript_text TEXT,
-  language TEXT,
-  subtitle_type TEXT,
-  source_method TEXT,
-  local_error TEXT,
-  chat_id TEXT
-);
-`);
+async function initDb() {
+  const SQL = await initSqlJs();
+  
+  if (fs.existsSync(DB_PATH)) {
+    const buffer = fs.readFileSync(DB_PATH);
+    db = new SQL.Database(buffer);
+  } else {
+    db = new SQL.Database();
+  }
+  
+  db.run(`
+  CREATE TABLE IF NOT EXISTS jobs (
+    id TEXT PRIMARY KEY,
+    video_url TEXT NOT NULL,
+    video_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    attempt_count INTEGER DEFAULT 0,
+    requested_at TEXT NOT NULL,
+    claimed_by TEXT,
+    claimed_at TEXT,
+    completed_at TEXT,
+    cloud_error TEXT,
+    worker_id TEXT,
+    transcript_text TEXT,
+    language TEXT,
+    subtitle_type TEXT,
+    source_method TEXT,
+    local_error TEXT,
+    chat_id TEXT
+  )
+  `);
+  
+  saveDb();
+  return db;
+}
+
+function saveDb() {
+  if (db) {
+    const data = db.export();
+    const buffer = Buffer.from(data);
+    fs.writeFileSync(DB_PATH, buffer);
+  }
+}
 
 function insertJob({ id, videoUrl, videoId, chatId = null }) {
-  const stmt = db.prepare(`
+  db.run(`
     INSERT INTO jobs (id, video_url, video_id, status, attempt_count, requested_at, chat_id)
     VALUES (?, ?, ?, 'pending', 0, ?, ?)
-  `);
-  stmt.run(id, videoUrl, videoId, new Date().toISOString(), chatId);
+  `, [id, videoUrl, videoId, new Date().toISOString(), chatId]);
+  saveDb();
   return getJob(id);
 }
 
 function getJob(id) {
-  return db.prepare('SELECT * FROM jobs WHERE id = ?').get(id);
+  const stmt = db.prepare('SELECT * FROM jobs WHERE id = ?');
+  stmt.bind([id]);
+  if (stmt.step()) {
+    const row = stmt.getAsObject();
+    stmt.free();
+    return row;
+  }
+  stmt.free();
+  return null;
 }
 
 function updateStatus(id, status, extra = {}) {
@@ -60,41 +90,59 @@ function updateStatus(id, status, extra = {}) {
   if (extra.attempt_count !== undefined) { fields.push('attempt_count = ?'); vals.push(extra.attempt_count); }
   if (extra.chat_id !== undefined) { fields.push('chat_id = ?'); vals.push(extra.chat_id); }
   vals.push(id);
-  db.prepare(`UPDATE jobs SET ${fields.join(', ')} WHERE id = ?`).run(...vals);
+  db.run(`UPDATE jobs SET ${fields.join(', ')} WHERE id = ?`, vals);
+  saveDb();
   return getJob(id);
 }
 
 function incrementAttempt(id) {
-  db.prepare('UPDATE jobs SET attempt_count = attempt_count + 1 WHERE id = ?').run(id);
+  db.run('UPDATE jobs SET attempt_count = attempt_count + 1 WHERE id = ?', [id]);
+  saveDb();
 }
 
 function pollWaitingJobs() {
-  return db.prepare(`
+  const stmt = db.prepare(`
     SELECT id, video_url, video_id, status, attempt_count, requested_at
     FROM jobs
     WHERE status = 'waiting_local_fallback'
     AND claimed_by IS NULL
     ORDER BY requested_at ASC
     LIMIT 1
-  `).get();
+  `);
+  if (stmt.step()) {
+    const row = stmt.getAsObject();
+    stmt.free();
+    return row;
+  }
+  stmt.free();
+  return null;
 }
 
 function releaseStaleJobs(STALE_MS = 5 * 60 * 1000) {
-  const cutoff = new Date(Date.now() - STALE_MS).toISOString();
-  const released = db.prepare(`
+  const cutoff = new Date(Date.now() - STALE_MS).toISOString();db.run(`
     UPDATE jobs
     SET status = 'waiting_local_fallback', claimed_by = NULL, claimed_at = NULL
     WHERE status = 'processing_local'
     AND claimed_at < ?
-  `).run(cutoff);
-  return released.changes;
+  `, [cutoff]);
+  saveDb();
+  return 1;
 }
 
 function getCompletedJob(id) {
-  return db.prepare('SELECT * FROM jobs WHERE id = ? AND status = ?').get(id, 'completed');
+  const stmt = db.prepare('SELECT * FROM jobs WHERE id = ? AND status = ?');
+  stmt.bind([id, 'completed']);
+  if (stmt.step()) {
+    const row = stmt.getAsObject();
+    stmt.free();
+    return row;
+  }
+  stmt.free();
+  return null;
 }
 
 module.exports = {
+  initDb,
   insertJob,
   getJob,
   updateStatus,
