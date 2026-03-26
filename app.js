@@ -6,6 +6,11 @@ const { URL } = require('url');
 const crypto = require('crypto');
 const db = require('./db');
 
+(async () => {
+  await db.initDb();
+  console.log('Database initialized');
+})();
+
 const PORT = process.env.PORT || 18790;
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const WORKER_SHARED_SECRET = process.env.WORKER_SHARED_SECRET || '';
